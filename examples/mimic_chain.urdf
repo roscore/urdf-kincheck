@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<robot name="mimic_chain">
+  <link name="base">
+    <inertial><mass value="1"/><inertia ixx="0.001667" ixy="0" ixz="0" iyy="0.001667" iyz="0" izz="0.001667"/></inertial>
+    <collision><geometry><box size="0.1 0.1 0.1"/></geometry></collision>
+  </link>
+  <link name="a">
+    <inertial><mass value="1"/><inertia ixx="0.001667" ixy="0" ixz="0" iyy="0.001667" iyz="0" izz="0.001667"/></inertial>
+    <collision><geometry><box size="0.1 0.1 0.1"/></geometry></collision>
+  </link>
+  <link name="b">
+    <inertial><mass value="1"/><inertia ixx="0.001667" ixy="0" ixz="0" iyy="0.001667" iyz="0" izz="0.001667"/></inertial>
+    <collision><geometry><box size="0.1 0.1 0.1"/></geometry></collision>
+  </link>
+  <link name="tip">
+    <inertial><mass value="1"/><inertia ixx="0.001667" ixy="0" ixz="0" iyy="0.001667" iyz="0" izz="0.001667"/></inertial>
+    <collision><geometry><box size="0.1 0.1 0.1"/></geometry></collision>
+  </link>
+  <!-- Intentionally reverse declaration order. -->
+  <joint name="second" type="continuous">
+    <parent link="b"/><child link="tip"/><origin xyz="1 0 0"/>
+    <axis xyz="0 0 1"/><mimic joint="first" multiplier="0.5" offset="0.2"/>
+  </joint>
+  <joint name="first" type="continuous">
+    <parent link="a"/><child link="b"/><origin xyz="1 0 0"/>
+    <axis xyz="0 0 1"/><mimic joint="leader" multiplier="-2" offset="0.1"/>
+  </joint>
+  <joint name="leader" type="continuous">
+    <parent link="base"/><child link="a"/><origin xyz="1 0 0"/>
+    <axis xyz="0 0 1"/>
+  </joint>
+</robot>

@@ -1,0 +1,20 @@
+name: CI
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: cargo test --locked --workspace
+      - run: cargo build --locked --release --target wasm32-unknown-unknown -p uc_web
+      - run: bash tools/privacy_check.sh
+      - run: cargo install trunk --version 0.22.1 --locked
+      - run: trunk build --release
+      - run: bash tools/check_dist_csp.sh

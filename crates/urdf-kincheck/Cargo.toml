@@ -1,0 +1,9 @@
+[package]
+name = "urdf-kincheck"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Offline URDF and basic MJCF checks, scalar joint resolution and forward kinematics"
+
+[dependencies]
+uc_core = { path = "../uc_core" }

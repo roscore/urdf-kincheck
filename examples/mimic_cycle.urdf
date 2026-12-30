@@ -1,0 +1,13 @@
+<robot name="invalid_mimic_cycle">
+  <link name="base"/>
+  <link name="a"/>
+  <link name="b"/>
+  <joint name="first" type="continuous">
+    <parent link="base"/><child link="a"/><axis xyz="0 0 1"/>
+    <mimic joint="second"/>
+  </joint>
+  <joint name="second" type="continuous">
+    <parent link="a"/><child link="b"/><axis xyz="0 0 1"/>
+    <mimic joint="first"/>
+  </joint>
+</robot>
