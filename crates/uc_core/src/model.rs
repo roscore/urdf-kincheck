@@ -196,7 +196,7 @@ impl Model {
             roots_sized.push((r, order.len() - start));
         }
         // Stable: equal sizes keep document order, so the first root stays first.
-        roots_sized.sort_by(|a, b| b.1.cmp(&a.1));
+        roots_sized.sort_by_key(|a| std::cmp::Reverse(a.1));
         for l in 0..n {
             if !reached[l] {
                 parent_joint[l] = None;

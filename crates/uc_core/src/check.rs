@@ -380,8 +380,8 @@ pub fn check(m: &Model) -> Vec<Finding> {
             add_f(Code::TwoParents, Some(l), None, None, format!("{n}"));
         }
     }
-    for l in 0..m.links.len() {
-        if !m.tree.reached[l] {
+    for (l, &reached) in m.tree.reached[..m.links.len()].iter().enumerate() {
+        if !reached {
             add_f(Code::Cycle, Some(l), None, None, String::new());
         }
     }
@@ -464,7 +464,7 @@ pub fn check(m: &Model) -> Vec<Finding> {
             continue;
         }
         if moving && e[0] < 1e-9 {
-            add_f(Code::TinyInertia, Some(l), None, None, format!("{}", fmt(e[0])));
+            add_f(Code::TinyInertia, Some(l), None, None, fmt(e[0]));
             continue;
         }
         if let Some((lo, hi)) = link_aabb(m, l) {
@@ -509,7 +509,7 @@ pub fn check(m: &Model) -> Vec<Finding> {
     if ext > 10. {
         add_f(Code::BigModel, None, None, None, format!("{} m", fmt(ext)));
     }
-    out.sort_by(|a, b| b.sev().cmp(&a.sev()));
+    out.sort_by_key(|a| std::cmp::Reverse(a.sev()));
     out
 }
 

@@ -211,9 +211,9 @@ mod tests {
         let t = mat_mul(&r, &mat_mul(&d, &rt));
         let (e, ax) = principal(&t);
         close(e, [1., 2., 3.]);
-        for k in 0..3 {
+        for (k, &value) in e.iter().enumerate() {
             let v = col(&ax, k);
-            close(mat_vec(&t, v), scale(v, e[k]));
+            close(mat_vec(&t, v), scale(v, value));
         }
         // Box 1×2×3 m, 12 kg: moments (13, 10, 5) → edges back.
         let b = equiv_box([5., 10., 13.], 12.);

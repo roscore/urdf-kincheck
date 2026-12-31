@@ -21,7 +21,7 @@ pub fn cross(a: V3, b: V3) -> V3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 pub fn len(a: V3) -> f64 {
-    dot(a, a).sqrt()
+    a[0].hypot(a[1]).hypot(a[2])
 }
 pub fn mat_mul(a: &M3, b: &M3) -> M3 {
     std::array::from_fn(|i| std::array::from_fn(|j| (0..3).map(|k| a[i][k] * b[k][j]).sum()))
@@ -54,13 +54,30 @@ pub fn rpy(r: V3) -> M3 {
 pub fn euler_xyz(e: V3) -> M3 {
     mat_mul(&rx(e[0]), &mat_mul(&ry(e[1]), &rz(e[2])))
 }
-/// Quaternion (w, x, y, z), normalised; zero quaternion gives identity.
-pub fn quat(q: [f64; 4]) -> M3 {
-    let n = q.iter().map(|v| v * v).sum::<f64>().sqrt();
-    if n < 1e-12 {
-        return I3;
+fn normalized<const N: usize>(v: [f64; N]) -> Option<[f64; N]> {
+    if v.iter().any(|x| !x.is_finite()) {
+        return None;
     }
-    let [w, x, y, z] = q.map(|v| v / n);
+    let max = v.iter().map(|x| x.abs()).fold(0.0_f64, f64::max);
+    if max == 0.0 {
+        return None;
+    }
+    // Scale before squaring: the original norm may overflow even when
+    // the unit vector is entirely representable.
+    let scaled = v.map(|x| x / max);
+    let n = scaled.iter().map(|x| x * x).sum::<f64>().sqrt();
+    if max < 1e-12 / n {
+        return None;
+    }
+    Some(scaled.map(|x| x / n))
+}
+
+/// Quaternion (w, x, y, z), normalised; a degenerate input previews identity.
+pub fn quat(q: [f64; 4]) -> M3 {
+    let Some([w, x, y, z]) = normalized(q) else {
+        return I3;
+    };
+
     [
         [1. - 2. * (y * y + z * z), 2. * (x * y - w * z), 2. * (x * z + w * y)],
         [2. * (x * y + w * z), 1. - 2. * (x * x + z * z), 2. * (y * z - w * x)],
@@ -162,7 +179,8 @@ pub fn resolve_mimic(m: &Model, q: &[f64]) -> Vec<Result<f64, MimicIssue>> {
     for (i, j) in m.joints.iter().enumerate() {
         names.entry(j.name.as_str()).and_modify(|v| *v = None).or_insert(Some(i));
     }
-    let targets: Vec<Result<Option<(usize, f64, f64)>, MimicIssue>> = m.joints.iter().map(|j| {
+    type MimicTarget = Result<Option<(usize, f64, f64)>, MimicIssue>;
+    let targets: Vec<MimicTarget> = m.joints.iter().map(|j| {
         let Some((name, multiplier, offset)) = &j.mimic else { return Ok(None) };
         if !j.kind.is_1dof() {
             return Err(NonScalarJoint);
@@ -237,12 +255,7 @@ pub fn fk(m: &Model, q: &[f64]) -> Vec<Tf> {
     for &j in &m.tree.order {
         let jt = &m.joints[j];
         let (Some(p), Some(c)) = (m.link_index(&jt.parent), m.link_index(&jt.child)) else { continue };
-        let k = jt.axis;
-        let n = len(k);
-        let motion = if n < 1e-12 {
-            Tf::default()
-        } else {
-            let k = scale(k, 1. / n);
+        let motion = if let Some(k) = normalized(jt.axis) {
             match jt.kind {
                 // Rotate about the pivot point: T(p) · R · T(-p).
                 JKind::Revolute | JKind::Continuous => {
@@ -252,6 +265,8 @@ pub fn fk(m: &Model, q: &[f64]) -> Vec<Tf> {
                 JKind::Prismatic => Tf::new(I3, scale(k, q[j])),
                 _ => Tf::default(),
             }
+        } else {
+            Tf::default()
         };
         out[c] = out[p].mul(&jt.origin).mul(&motion);
     }

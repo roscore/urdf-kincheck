@@ -55,7 +55,9 @@ fn link(s: &mut String, l: &L, inertia_override: Option<[f64; 3]>, coll_shift: [
     );
 }
 
-fn joint(s: &mut String, name: &str, ty: &str, p: &str, c: &str, xyz: [f64; 3], axis: [f64; 3], lim: Option<(f64, f64)>, extra: &str) {
+fn joint(s: &mut String, name: &str, ty: &str, links: (&str, &str), pose: ([f64; 3], [f64; 3]), lim: Option<(f64, f64)>, extra: &str) {
+    let (p, c) = links;
+    let (xyz, axis) = pose;
     let _ = write!(s, "  <joint name=\"{name}\" type=\"{ty}\">\n    <parent link=\"{p}\"/><child link=\"{c}\"/>\n    <origin xyz=\"{} {} {}\" rpy=\"0 0 0\"/>\n", xyz[0], xyz[1], xyz[2]);
     if ty != "fixed" {
         let _ = writeln!(s, "    <axis xyz=\"{} {} {}\"/>", axis[0], axis[1], axis[2]);
@@ -104,18 +106,18 @@ pub fn arm(faulty: bool) -> String {
     let y = [0., 1., 0.];
     let x = [1., 0., 0.];
     let z = [0., 0., 1.];
-    joint(&mut s, "shoulder_pitch", "revolute", "torso", "shoulder_link", [0., 0.22, 1.15], y, Some((-2.5, 2.5)), "");
-    joint(&mut s, "shoulder_roll", "revolute", "shoulder_link", "shoulder_roll_link", [0.; 3], x, Some((-0.3, 2.0)), "");
-    joint(&mut s, "shoulder_yaw", "revolute", "shoulder_roll_link", "upper_arm", [0., 0., -0.08], z, Some((-2.6, 2.6)), "");
-    joint(&mut s, "elbow", "revolute", "upper_arm", "elbow_link", [0., 0., -0.26], y, Some((-2.3, 0.)), "");
-    joint(&mut s, "forearm_mount", "fixed", "elbow_link", "forearm", [0., 0., -0.05], z, None, "");
-    joint(&mut s, "wrist_yaw", "revolute", "forearm", "wrist_yaw_link", [0., 0., -0.24], z, Some((-2.8, 2.8)), "");
-    joint(&mut s, "wrist_pitch", "revolute", "wrist_yaw_link", "wrist_pitch_link", [0., 0., -0.04], y, Some((-1.5, 1.5)), "");
+    joint(&mut s, "shoulder_pitch", "revolute", ("torso", "shoulder_link"), ([0., 0.22, 1.15], y), Some((-2.5, 2.5)), "");
+    joint(&mut s, "shoulder_roll", "revolute", ("shoulder_link", "shoulder_roll_link"), ([0.; 3], x), Some((-0.3, 2.0)), "");
+    joint(&mut s, "shoulder_yaw", "revolute", ("shoulder_roll_link", "upper_arm"), ([0., 0., -0.08], z), Some((-2.6, 2.6)), "");
+    joint(&mut s, "elbow", "revolute", ("upper_arm", "elbow_link"), ([0., 0., -0.26], y), Some((-2.3, 0.)), "");
+    joint(&mut s, "forearm_mount", "fixed", ("elbow_link", "forearm"), ([0., 0., -0.05], z), None, "");
+    joint(&mut s, "wrist_yaw", "revolute", ("forearm", "wrist_yaw_link"), ([0., 0., -0.24], z), Some((-2.8, 2.8)), "");
+    joint(&mut s, "wrist_pitch", "revolute", ("wrist_yaw_link", "wrist_pitch_link"), ([0., 0., -0.04], y), Some((-1.5, 1.5)), "");
     let wr = if faulty { (1.2, -1.2) } else { (-2.8, 2.8) };
-    joint(&mut s, "wrist_roll", "revolute", "wrist_pitch_link", "wrist_roll_link", [0., 0., -0.03], z, Some(wr), "");
+    joint(&mut s, "wrist_roll", "revolute", ("wrist_pitch_link", "wrist_roll_link"), ([0., 0., -0.03], z), Some(wr), "");
     let lim = Some((0., 0.02));
-    joint(&mut s, "finger_l", "prismatic", "wrist_roll_link", "gripper_finger_l", [0.02, 0., -0.07], x, lim, "");
-    joint(&mut s, "finger_r", "prismatic", "wrist_roll_link", "gripper_finger_r", [-0.02, 0., -0.07], [-1., 0., 0.], lim, "    <mimic joint=\"finger_l\" multiplier=\"1\" offset=\"0\"/>\n");
+    joint(&mut s, "finger_l", "prismatic", ("wrist_roll_link", "gripper_finger_l"), ([0.02, 0., -0.07], x), lim, "");
+    joint(&mut s, "finger_r", "prismatic", ("wrist_roll_link", "gripper_finger_r"), ([-0.02, 0., -0.07], [-1., 0., 0.]), lim, "    <mimic joint=\"finger_l\" multiplier=\"1\" offset=\"0\"/>\n");
     s.push_str("</robot>\n");
     s
 }

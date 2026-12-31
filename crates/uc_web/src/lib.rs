@@ -928,7 +928,8 @@ fn wire_sheet() {
 
 fn start_loop() {
     use std::rc::Rc;
-    let f: Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>> = Rc::new(RefCell::new(None));
+    type FrameCallback = Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>>;
+    let f: FrameCallback = Rc::new(RefCell::new(None));
     let g = f.clone();
     // ponytail: renders every frame (findings pulse); gate on dirty/camera motion if battery matters.
     *g.borrow_mut() = Some(Closure::new(move |t: f64| {
