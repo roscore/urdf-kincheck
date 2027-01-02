@@ -3,7 +3,7 @@
 use crate::gl::{self, Geo, Mesh, Paint, Renderer};
 use crate::math::{self, M4, V};
 use uc_core::check::{self, Sev};
-use uc_core::kin::{self, len, scale, Tf, V3, I3};
+use uc_core::kin::{self, scale, Tf, I3, V3};
 use uc_core::model::{Geom, Model, Shape};
 
 /// Model (z up) → GL (y up): (x, y, z) → (x, z, −y), a proper rotation.
@@ -168,11 +168,14 @@ pub fn draw(r: &Renderer, me: &Meshes, s: &Scene, view: &M4, proj: &M4, eye: V, 
         for &j in &s.m.tree.order {
             let jt = &s.m.joints[j];
             let Some(c) = s.m.link_index(&jt.child) else { continue };
-            if !jt.kind.is_1dof() || len(jt.axis) < 1e-12 {
+            if !jt.kind.is_1dof() {
                 continue;
             }
+            let Some(axis) = kin::unit_vector(jt.axis) else {
+                continue;
+            };
             let f = &s.tf[c];
-            let dir = kin::mat_vec(&f.r, scale(jt.axis, 1. / len(jt.axis)));
+            let dir = kin::mat_vec(&f.r, axis);
             let at = Tf::new(kin::z_to(dir), f.apply(jt.pivot));
             let col = if jt.kind == uc_core::model::JKind::Prismatic { [0.2, 0.9, 1., 1.] } else { [1., 0.85, 0.2, 1.] };
             let l = s.size * 0.1;

@@ -34,6 +34,8 @@ pub enum ErrKind {
     Entity(String),
     Xacro,
     UnknownRoot(String),
+    UrdfVersion(String),
+    UrdfOrigin(&'static str),
     Number { attr: String, value: String },
     Missing { tag: String, attr: String },
 }
@@ -71,6 +73,10 @@ impl Error {
             (UnknownRoot(r), true) => format!("root is not <robot> or <mujoco>: <{r}>"),
             (Number { attr, value }, false) => format!("숫자를 읽을 수 없어요: {attr}=\"{value}\""),
             (Number { attr, value }, true) => format!("not a finite number: {attr}=\"{value}\""),
+            (UrdfVersion(v), false) => format!("URDF 버전 오류: {v}"),
+            (UrdfVersion(v), true) => format!("unsupported or ambiguous URDF version: {v}"),
+            (UrdfOrigin(s), false) => format!("URDF origin 오류: {s}"),
+            (UrdfOrigin(s), true) => format!("invalid URDF origin: {s}"),
             (Missing { tag, attr }, false) => format!("<{tag}> 에 {attr} 속성이 없어요"),
             (Missing { tag, attr }, true) => format!("<{tag}> is missing attribute {attr}"),
         };

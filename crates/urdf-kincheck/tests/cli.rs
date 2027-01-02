@@ -72,3 +72,23 @@ fn help_is_success_and_missing_input_is_an_error() {
     assert!(run(&["--help"]).status.success());
     assert_eq!(run(&["check"]).status.code(), Some(2));
 }
+
+#[test]
+fn quaternion_fixture_cli_validates_fk_and_rejects_conflicts() {
+    let path = fixture("quat_xyzw.urdf");
+    let result = run(&["fk", &path]);
+    assert!(result.status.success());
+    let output = String::from_utf8(result.stdout).unwrap();
+    let tip = output.lines().find(|l| l.starts_with("\"tip\",")).unwrap();
+    let values: Vec<f64> = tip.split(',').skip(1).map(|v| v.parse().unwrap()).collect();
+    assert!(values[0].abs() < 1e-12);
+    assert!((values[1] - 1.0).abs() < 1e-12);
+
+    let conflict = fixture("quat_xyzw_conflict.urdf");
+    for command in ["check", "joints", "fk"] {
+        let result = run(&[command, &conflict]);
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("mutually exclusive"));
+    }
+}

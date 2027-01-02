@@ -257,11 +257,49 @@ pub fn load(src: &str) -> Result<Model, Error> {
 
 // ---------- URDF ----------
 
-fn urdf_origin(parent: &Node) -> Result<Tf, Error> {
-    match parent.child("origin") {
-        None => Ok(Tf::default()),
-        Some(o) => Ok(Tf::new(kin::rpy(vec_n(o, "rpy", [0.; 3])?), vec_n(o, "xyz", [0.; 3])?)),
+fn urdf_quaternion_allowed(root: &Node) -> Result<bool, Error> {
+    if root.attrs.iter().filter(|(k, _)| k == "version").count() > 1 {
+        return Err(err(root, ErrKind::UrdfVersion("duplicate version".into())));
     }
+    match root.attr("version") {
+        None | Some("1.0") => Ok(false),
+        Some("1.1" | "1.2") => Ok(true),
+        Some(v) => Err(err(
+            root,
+            ErrKind::UrdfVersion(v.chars().take(40).collect()),
+        )),
+    }
+}
+
+fn urdf_origin(parent: &Node, quaternion_allowed: bool) -> Result<Tf, Error> {
+    let mut origins = parent.all("origin");
+    let Some(o) = origins.next() else {
+        return Ok(Tf::default());
+    };
+    let bad = |why| err(o, ErrKind::UrdfOrigin(why));
+    if origins.next().is_some() {
+        return Err(bad("multiple origin elements"));
+    }
+    for k in ["rpy", "quat_xyzw", "xyz"] {
+        if o.attrs.iter().filter(|(name, _)| name == k).count() > 1 {
+            return Err(bad("duplicate origin attribute"));
+        }
+    }
+
+    let r = if o.attr("quat_xyzw").is_some() {
+        if !quaternion_allowed {
+            return Err(bad("quat_xyzw requires URDF version 1.1 or 1.2"));
+        }
+        if o.attr("rpy").is_some() {
+            return Err(bad("rpy and quat_xyzw are mutually exclusive"));
+        }
+        // URDF uses xyzw; the internal conversion and MJCF use wxyz.
+        let [x, y, z, w] = vec_n(o, "quat_xyzw", [0.; 4])?;
+        kin::try_quat([w, x, y, z]).ok_or_else(|| bad("degenerate quat_xyzw"))?
+    } else {
+        kin::rpy(vec_n(o, "rpy", [0.; 3])?)
+    };
+    Ok(Tf::new(r, vec_n(o, "xyz", [0.; 3])?))
 }
 
 fn rgba_of(mat: Option<&Node>, named: &[(String, [f64; 4])]) -> Result<[f64; 4], Error> {
@@ -273,9 +311,15 @@ fn rgba_of(mat: Option<&Node>, named: &[(String, [f64; 4])]) -> Result<[f64; 4],
     Ok(mat.attr("name").and_then(|nm| named.iter().find(|(k, _)| k == nm)).map_or(def, |(_, c)| *c))
 }
 
-fn urdf_geoms(link: &Node, tag: &str, named: &[(String, [f64; 4])]) -> Result<Vec<Geom>, Error> {
+fn urdf_geoms(
+    link: &Node,
+    tag: &str,
+    named: &[(String, [f64; 4])],
+    quaternion_allowed: bool,
+) -> Result<Vec<Geom>, Error> {
     let mut out = vec![];
     for v in link.all(tag) {
+        let origin = urdf_origin(v, quaternion_allowed)?;
         let Some(g) = v.child("geometry") else { continue };
         let Some(s) = g.children.first() else { continue };
         let shape = match s.name.as_str() {
@@ -286,12 +330,17 @@ fn urdf_geoms(link: &Node, tag: &str, named: &[(String, [f64; 4])]) -> Result<Ve
             "mesh" => Shape::Mesh(s.attr("filename").unwrap_or("?").into()),
             _ => continue,
         };
-        out.push(Geom { origin: urdf_origin(v)?, shape, rgba: rgba_of(v.child("material"), named)? });
+        out.push(Geom {
+            origin,
+            shape,
+            rgba: rgba_of(v.child("material"), named)?,
+        });
     }
     Ok(out)
 }
 
 fn urdf(root: &Node) -> Result<Model, Error> {
+    let quaternion_allowed = urdf_quaternion_allowed(root)?;
     let mut named = vec![];
     for mat in root.all("material") {
         if let (Some(nm), Some(c)) = (mat.attr("name"), mat.child("color")) {
@@ -312,14 +361,18 @@ fn urdf(root: &Node) -> Result<Model, Error> {
                         [[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]]
                     }
                 };
-                Some(Inertial { origin: urdf_origin(i)?, mass, inertia: t })
+                Some(Inertial {
+                    origin: urdf_origin(i, quaternion_allowed)?,
+                    mass,
+                    inertia: t,
+                })
             }
         };
         links.push(Link {
             name: req(l, "name")?.into(),
             inertial,
-            visuals: urdf_geoms(l, "visual", &named)?,
-            collisions: urdf_geoms(l, "collision", &named)?,
+            visuals: urdf_geoms(l, "visual", &named, quaternion_allowed)?,
+            collisions: urdf_geoms(l, "collision", &named, quaternion_allowed)?,
         });
     }
     let mut joints = vec![];
@@ -350,7 +403,7 @@ fn urdf(root: &Node) -> Result<Model, Error> {
             kind,
             parent: link_of("parent")?,
             child: link_of("child")?,
-            origin: urdf_origin(j)?,
+            origin: urdf_origin(j, quaternion_allowed)?,
             axis: j.child("axis").map_or(Ok([1., 0., 0.]), |a| vec_n(a, "xyz", [1., 0., 0.]))?,
             pivot: [0.; 3],
             limit,

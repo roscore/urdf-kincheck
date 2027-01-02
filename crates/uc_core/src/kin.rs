@@ -74,15 +74,17 @@ fn normalized<const N: usize>(v: [f64; N]) -> Option<[f64; N]> {
 
 /// Quaternion (w, x, y, z), normalised; a degenerate input previews identity.
 pub fn quat(q: [f64; 4]) -> M3 {
-    let Some([w, x, y, z]) = normalized(q) else {
-        return I3;
-    };
+    try_quat(q).unwrap_or(I3)
+}
 
-    [
+/// Strict quaternion conversion; rejects non-finite or degenerate input.
+pub fn try_quat(q: [f64; 4]) -> Option<M3> {
+    let [w, x, y, z] = normalized(q)?;
+    Some([
         [1. - 2. * (y * y + z * z), 2. * (x * y - w * z), 2. * (x * z + w * y)],
         [2. * (x * y + w * z), 1. - 2. * (x * x + z * z), 2. * (y * z - w * x)],
         [2. * (x * z - w * y), 2. * (y * z + w * x), 1. - 2. * (x * x + y * y)],
-    ]
+    ])
 }
 /// Rotation by angle a about unit axis k (Rodrigues).
 pub fn axis_angle(k: V3, a: f64) -> M3 {
@@ -95,13 +97,16 @@ pub fn axis_angle(k: V3, a: f64) -> M3 {
         [z * x * t - y * s, z * y * t + x * s, c + z * z * t],
     ]
 }
+/// Unit direction for finite vectors with norm at least 1e-12.
+pub fn unit_vector(v: V3) -> Option<V3> {
+    normalized(v)
+}
+
 /// Rotation whose z axis points along d (any twist).
 pub fn z_to(d: V3) -> M3 {
-    let l = len(d);
-    if l < 1e-12 {
+    let Some(z) = unit_vector(d) else {
         return I3;
-    }
-    let z = scale(d, 1. / l);
+    };
     let h = if z[0].abs() < 0.9 { [1., 0., 0.] } else { [0., 1., 0.] };
     let y = cross(z, h);
     let y = scale(y, 1. / len(y));

@@ -1,0 +1,5 @@
+<robot name="q90" version="1.1">
+<link name="base"/><link name="mid"/><link name="tip"/>
+<joint name="j0" type="fixed"><parent link="base"/><child link="mid"/><origin xyz="0 0 0" quat_xyzw="0 0 0.7071067811865476 0.7071067811865476"/></joint>
+<joint name="j1" type="fixed"><parent link="mid"/><child link="tip"/><origin xyz="1 0 0"/></joint>
+</robot>

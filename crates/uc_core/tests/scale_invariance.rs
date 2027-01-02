@@ -72,3 +72,12 @@ fn norm_cutoff_and_parser_nonfinite_rejection_are_preserved() {
     let invalid="<robot name='bad'><link name='a'/><link name='b'/><joint name='j' type='continuous'><parent link='a'/><child link='b'/><axis xyz='0 0 NaN'/></joint></robot>";
     assert!(load(invalid).is_err());
 }
+
+#[test]
+fn huge_direction_preserves_preview_basis() {
+    let ordinary = uc_core::kin::z_to([1.0, 1.0, 0.0]);
+    let huge = uc_core::kin::z_to([1.7e308, 1.7e308, 0.0]);
+    same_rotation(huge, ordinary);
+    let mixed = uc_core::kin::z_to([1.7e308, -1.7e308, 1.7e308]);
+    same_rotation(mixed, uc_core::kin::z_to([1.0, -1.0, 1.0]));
+}
