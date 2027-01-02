@@ -4,6 +4,7 @@ mod gl;
 #[allow(dead_code)]
 mod math;
 mod scene;
+mod analysis_panel;
 
 use math::{Orbit, OrbitCam, M4};
 use scene::{gl_v, Meshes};
@@ -147,6 +148,7 @@ impl App {
         self.tf.clear();
         self.sel = None;
         self.hover = None;
+        analysis_panel::reset_link(self);
         self.refresh_all();
         show_tab("load");
     }
@@ -171,6 +173,7 @@ impl App {
             g.r.fog = [s * 6., s * 30.];
         }
         self.model = Some(m);
+        analysis_panel::reset_link(self);
         self.sel = None;
         self.hover = None;
         self.pose_hits.clear();
@@ -179,6 +182,7 @@ impl App {
     }
 
     fn update_pose(&mut self) {
+        analysis_panel::invalidate();
         let Some(m) = &self.model else { return };
         let lift = self.lift;
         self.tf = kin::fk(m, &self.q).into_iter().map(|t| Tf::new(t.r, kin::add(t.t, [0., 0., lift]))).collect();
@@ -641,6 +645,12 @@ fn probe(name: String) -> String {
 
 fn wire() {
     let w = web_sys::window().unwrap();
+    // Independent, explicit analysis requests; stale numeric results are cleared.
+    for id in ["analysis-link", "analysis-point", "analysis-gravity", "analysis-massless-root"] {
+        on_id(id, "input", |_| analysis_panel::invalidate());
+    }
+    on_id("analysis-jacobian", "click", |_| analysis_panel::calculate(false));
+    on_id("analysis-dynamics", "click", |_| analysis_panel::calculate(true));
     // Tabs, language, hint.
     on_id("tabs", "click", |e| {
         if let Some(t) = closest_attr(&e, "button", "data-tab") {

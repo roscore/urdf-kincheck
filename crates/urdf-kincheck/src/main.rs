@@ -1,10 +1,12 @@
+mod analysis;
+
 use std::fs;
 use std::process::ExitCode;
 use uc_core::check::{csv, report};
 use uc_core::kin::{fk, resolve_mimic};
 use uc_core::{check, load, Code, Model, Sev};
 
-const HELP: &str = "Usage: urdf-kincheck check FILE [--csv]\n       urdf-kincheck joints FILE [--position JOINT=VALUE]...\n       urdf-kincheck fk FILE [--position JOINT=VALUE]...\n\nPosition units: radians (revolute/continuous), metres (prismatic).";
+const HELP: &str = "Usage: urdf-kincheck check FILE [--csv]\n       urdf-kincheck joints FILE [--position JOINT=VALUE]...\n       urdf-kincheck fk FILE [--position JOINT=VALUE]...\n\n       urdf-kincheck jacobian FILE --link LINK --point X,Y,Z [--position JOINT=VALUE]...\n       urdf-kincheck dynamics FILE --gravity X,Y,Z [--massless-root LINK] [--position JOINT=VALUE]...\n\nPosition units: radians (revolute/continuous), metres (prismatic).\nPoint: link-local metres; gravity: world m/s^2. Analysis uses a fixed-base scalar-joint tree.";
 
 fn quote(s: &str) -> String {
     format!("\"{}\"", s.replace('"', "\"\""))
@@ -52,11 +54,19 @@ fn run(args: &[String]) -> Result<u8, String> {
     let [command, path, flags @ ..] = args else {
         return Err(HELP.into());
     };
-    if !matches!(command.as_str(), "check" | "joints" | "fk") {
+    if !matches!(
+        command.as_str(),
+        "check" | "joints" | "fk" | "jacobian" | "dynamics"
+    ) {
         return Err(HELP.into());
     }
     let raw = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     let m = load(&raw).map_err(|e| format!("{path}: {}", e.message(true)))?;
+
+    if matches!(command.as_str(), "jacobian" | "dynamics") {
+        print!("{}", analysis::run(command, &m, flags)?);
+        return Ok(0);
+    }
 
     if command == "check" {
         let findings = check(&m);

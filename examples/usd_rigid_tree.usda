@@ -1,0 +1,60 @@
+#usda 1.0
+(
+    defaultPrim = "Robot"
+    metersPerUnit = 0.01
+    kilogramsPerUnit = 0.5
+    upAxis = "Y"
+)
+def Xform "Robot" (
+    prepend apiSchemas = ["PhysicsArticulationRootAPI"]
+)
+{
+    def Xform "Base" (
+        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+    )
+    {
+        double3 xformOp:translate = (10, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+        float physics:mass = 4
+        point3f physics:centerOfMass = (0, 0, 0)
+        float3 physics:diagonalInertia = (4, 5, 6)
+        quatf physics:principalAxes = (1, 0, 0, 0)
+        def Cube "Shape" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            double size = 2
+        }
+    }
+    def Xform "Tip" (
+        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+    )
+    {
+        double3 xformOp:translate = (10, 20, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+        float physics:mass = 2
+        point3f physics:centerOfMass = (1, 0, 0)
+        float3 physics:diagonalInertia = (2, 3, 4)
+        quatf physics:principalAxes = (1, 0, 0, 0)
+        def Cylinder "Shape" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            uniform token axis = "X"
+            double radius = 1
+            double height = 3
+        }
+    }
+    def PhysicsRevoluteJoint "Hinge"
+    {
+        rel physics:body0 = </Robot/Base>
+        rel physics:body1 = </Robot/Tip>
+        point3f physics:localPos0 = (0, 10, 0)
+        point3f physics:localPos1 = (0, -10, 0)
+        quatf physics:localRot0 = (0.7071067812, 0, 0, 0.7071067812)
+        quatf physics:localRot1 = (0.7071067812, 0, 0, 0.7071067812)
+        uniform token physics:axis = "Z"
+        float physics:lowerLimit = -90
+        float physics:upperLimit = 90
+    }
+}

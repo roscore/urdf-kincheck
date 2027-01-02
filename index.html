@@ -45,6 +45,7 @@
       <button data-tab="load" data-en="Load">불러오기</button>
       <button data-tab="check" class="on" data-en="Check">점검</button>
       <button data-tab="joints" data-en="Joints">관절</button>
+      <button data-tab="analysis" data-en="Analysis">해석</button>
       <button data-tab="mass" data-en="Mass">질량</button>
       <button data-tab="compare" data-en="Compare">비교</button>
     </nav>
@@ -80,6 +81,18 @@
       </div>
       <div id="pose-res" class="muted"></div>
       <div id="sliders"></div>
+    </div>
+    <div class="tab" id="tab-analysis" hidden>
+      <p class="muted" data-en="Strict fixed-base rigid-body analysis at the current slider pose. Results clear when the pose or inputs change.">현재 관절 자세의 고정 베이스 강체 해석입니다. 자세나 입력이 바뀌면 결과가 지워집니다.</p>
+      <label class="analysis-field"><span data-en="Link name">링크 이름</span><input id="analysis-link" list="analysis-links" autocomplete="off"><datalist id="analysis-links"></datalist></label>
+      <label class="analysis-field"><span data-en="Link-local point (m), X,Y,Z">링크 로컬 좌표 (m), X,Y,Z</span><input id="analysis-point" value="0,0,0" spellcheck="false"></label>
+      <button id="analysis-jacobian" data-en="Calculate Jacobian">자코비안 계산</button>
+      <label class="analysis-field"><span data-en="World gravity (m/s²), X,Y,Z">월드 중력 (m/s²), X,Y,Z</span><input id="analysis-gravity" value="0,0,-9.81" spellcheck="false"></label>
+      <label class="analysis-field"><span data-en="Optional: confirmed massless coordinate-root link (exact name)">선택: 질량이 없는 좌표계 루트 링크 (정확한 이름)</span><input id="analysis-massless-root" autocomplete="off" spellcheck="false"></label>
+      <button id="analysis-dynamics" class="primary" data-en="Calculate rigid-body dynamics">강체 동역학 계산</button>
+      <p class="muted" data-en="Dynamics requires valid authored inertials. No contact, friction, motor inertia, Coriolis, floating base or simulator parity.">동역학은 명시된 유효 관성값이 필요합니다. 접촉, 마찰, 모터 관성, 코리올리, 부동 베이스 및 시뮬레이터 검증은 포함하지 않습니다.</p>
+      <div id="analysis-error" class="err" role="alert" hidden></div>
+      <pre id="analysis-result" aria-live="polite"></pre>
     </div>
     <div class="tab" id="tab-mass" hidden>
       <div id="mass-sum"></div>

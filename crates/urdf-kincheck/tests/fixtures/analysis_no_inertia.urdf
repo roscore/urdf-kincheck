@@ -1,0 +1,1 @@
+<robot name="synthetic_missing"><link name="base"/><link name="tip"/><joint name="slide" type="prismatic"><parent link="base"/><child link="tip"/><axis xyz="1 0 0"/></joint></robot>

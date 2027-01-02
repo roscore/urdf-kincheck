@@ -36,6 +36,7 @@ pub enum ErrKind {
     UnknownRoot(String),
     UrdfVersion(String),
     UrdfOrigin(&'static str),
+    Mjcf(&'static str),
     Number { attr: String, value: String },
     Missing { tag: String, attr: String },
 }
@@ -77,6 +78,7 @@ impl Error {
             (UrdfVersion(v), true) => format!("unsupported or ambiguous URDF version: {v}"),
             (UrdfOrigin(s), false) => format!("URDF origin 오류: {s}"),
             (UrdfOrigin(s), true) => format!("invalid URDF origin: {s}"),
+            (Mjcf(s), _) => format!("unsupported or invalid MJCF: {s}"),
             (Missing { tag, attr }, false) => format!("<{tag}> 에 {attr} 속성이 없어요"),
             (Missing { tag, attr }, true) => format!("<{tag}> is missing attribute {attr}"),
         };
@@ -250,6 +252,7 @@ pub fn parse(src: &str) -> Result<Node, Error> {
             }
             let (line, col) = p.pos(at);
             let mut n = Node { name, line, col, ..Node::default() };
+            let mut attr_names = std::collections::HashSet::new();
             let closed = loop {
                 p.ws();
                 match p.s.get(p.i) {
@@ -263,7 +266,11 @@ pub fn parse(src: &str) -> Result<Node, Error> {
                         break true;
                     }
                     _ => {
+                        let attr_pos = p.i;
                         let k = p.name()?;
+                        if !attr_names.insert(k.clone()) {
+                            return Err(p.err(attr_pos, ErrKind::Syntax("duplicate attribute")));
+                        }
                         p.ws();
                         if p.s.get(p.i) != Some(&b'=') {
                             return Err(p.err(p.i, ErrKind::Syntax("속성에 = 가 필요해요 / expected = after attribute")));

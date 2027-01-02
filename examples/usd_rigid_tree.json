@@ -1,0 +1,39 @@
+{
+  "schema": "kincheck-usd-rigid-v1",
+  "meters_per_unit": 0.01,
+  "kilograms_per_unit": 0.5,
+  "up_axis": "Y",
+  "bodies": [
+    {
+      "path": "/Robot/Base",
+      "transform": {"translation": [10, 0, 0], "rotation_wxyz": [1, 0, 0, 0]},
+      "mass": 4,
+      "center_of_mass": [0, 0, 0],
+      "principal_axes_wxyz": [1, 0, 0, 0],
+      "diagonal_inertia": [4, 5, 6],
+      "geometry": [{"type": "box", "dimensions": [2, 2, 2], "transform": {"translation": [0, 0, 0], "rotation_wxyz": [1, 0, 0, 0]}, "visual": true, "collision": true}]
+    },
+    {
+      "path": "/Robot/Tip",
+      "transform": {"translation": [10, 20, 0], "rotation_wxyz": [1, 0, 0, 0]},
+      "mass": 2,
+      "center_of_mass": [1, 0, 0],
+      "principal_axes_wxyz": [1, 0, 0, 0],
+      "diagonal_inertia": [2, 3, 4],
+      "geometry": [{"type": "cylinder", "dimensions": [1, 3], "transform": {"translation": [0, 0, 0], "rotation_wxyz": [0.7071067811865475, 0, 0.7071067811865475, 0]}, "visual": true, "collision": true}]
+    }
+  ],
+  "joints": [
+    {
+      "path": "/Robot/Hinge",
+      "type": "revolute",
+      "body0": "/Robot/Base",
+      "body1": "/Robot/Tip",
+      "frame0": {"translation": [0, 10, 0], "rotation_wxyz": [0.7071067811865475, 0, 0, 0.7071067811865475]},
+      "frame1": {"translation": [0, -10, 0], "rotation_wxyz": [0.7071067811865475, 0, 0, 0.7071067811865475]},
+      "axis": "Z",
+      "lower": -90,
+      "upper": 90
+    }
+  ]
+}

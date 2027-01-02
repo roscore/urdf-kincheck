@@ -65,8 +65,16 @@ pub struct Geom {
     pub rgba: [f64; 4],
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InertialSource {
+    Explicit,
+    /// Preview-only approximation; not suitable for strict dynamics.
+    Inferred,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Inertial {
+    pub source: InertialSource,
     pub origin: Tf,
     pub mass: f64,
     /// Inertia tensor about the COM, in the inertial frame.
@@ -77,6 +85,9 @@ pub struct Inertial {
 pub struct Link {
     pub name: String,
     pub inertial: Option<Inertial>,
+    /// Authored visual/collision (URDF) or geom (MJCF) declaration, even
+    /// if its shape is not represented by the preview.
+    pub geometry_declared: bool,
     pub visuals: Vec<Geom>,
     pub collisions: Vec<Geom>,
 }
@@ -349,9 +360,15 @@ fn urdf(root: &Node) -> Result<Model, Error> {
     }
     let mut links = vec![];
     for l in root.all("link") {
+        if l.all("inertial").count() > 1 {
+            return Err(err(l, ErrKind::Syntax("multiple inertial elements")));
+        }
         let inertial = match l.child("inertial") {
             None => None,
             Some(i) => {
+                if i.all("mass").count() != 1 || i.all("inertia").count() != 1 {
+                    return Err(err(i, ErrKind::Syntax("inertial requires exactly one mass and inertia")));
+                }
                 let mass = i.child("mass").map_or(Ok(0.), |m| num(m, "value", 0.))?;
                 let t = match i.child("inertia") {
                     None => [[0.; 3]; 3],
@@ -362,6 +379,7 @@ fn urdf(root: &Node) -> Result<Model, Error> {
                     }
                 };
                 Some(Inertial {
+                    source: InertialSource::Explicit,
                     origin: urdf_origin(i, quaternion_allowed)?,
                     mass,
                     inertia: t,
@@ -371,6 +389,7 @@ fn urdf(root: &Node) -> Result<Model, Error> {
         links.push(Link {
             name: req(l, "name")?.into(),
             inertial,
+            geometry_declared: l.child("visual").is_some() || l.child("collision").is_some(),
             visuals: urdf_geoms(l, "visual", &named, quaternion_allowed)?,
             collisions: urdf_geoms(l, "collision", &named, quaternion_allowed)?,
         });
@@ -415,8 +434,17 @@ fn urdf(root: &Node) -> Result<Model, Error> {
 
 // ---------- MJCF subset ----------
 
+const MJ_ORIENTATIONS: [&str; 5] = ["quat", "euler", "axisangle", "xyaxes", "zaxis"];
+fn mj_error(n: &Node, message: &'static str) -> Error {
+    err(n, ErrKind::Mjcf(message))
+}
+fn mj_orientation_count(n: &Node) -> usize {
+    n.attrs.iter().filter(|(k, _)| MJ_ORIENTATIONS.contains(&k.as_str())).count()
+}
 struct Mj {
     deg: bool,
+    eulerseq: [u8; 3],
+    autolimits: bool,
     m: Model,
 }
 
@@ -426,10 +454,46 @@ impl Mj {
     }
     fn frame(&self, n: &Node) -> Result<Tf, Error> {
         let t = vec_n(n, "pos", [0.; 3])?;
+        if mj_orientation_count(n) > 1 {
+            return Err(mj_error(n, "multiple orientation attributes"));
+        }
+        let direction = |v| kin::unit_vector(v).ok_or_else(|| mj_error(n, "zero orientation axis"));
         let r = if n.attr("quat").is_some() {
-            kin::quat(vec_n(n, "quat", [1., 0., 0., 0.])?)
+            kin::try_quat(vec_n(n, "quat", [1., 0., 0., 0.])?)
+                .ok_or_else(|| mj_error(n, "zero quaternion"))?
         } else if n.attr("euler").is_some() {
-            kin::euler_xyz(vec_n(n, "euler", [0.; 3])?.map(|a| self.ang(a)))
+            let mut r = I3;
+            for (axis, angle) in self.eulerseq.into_iter().zip(vec_n(n, "euler", [0.; 3])?) {
+                let mut unit = [0.; 3];
+                unit[usize::from(axis.to_ascii_lowercase() - b'x')] = 1.;
+                let rotation = kin::axis_angle(unit, self.ang(angle));
+                r = if axis.is_ascii_lowercase() {
+                    kin::mat_mul(&r, &rotation)
+                } else {
+                    kin::mat_mul(&rotation, &r)
+                };
+            }
+            r
+        } else if n.attr("axisangle").is_some() {
+            let [x, y, z, angle] = vec_n(n, "axisangle", [0.; 4])?;
+            kin::axis_angle(direction([x, y, z])?, self.ang(angle))
+        } else if n.attr("xyaxes").is_some() {
+            let [x1, x2, x3, y1, y2, y3] = vec_n(n, "xyaxes", [0.; 6])?;
+            let x = direction([x1, x2, x3])?;
+            let y0 = direction([y1, y2, y3])?;
+            let z = direction(kin::cross(x, y0))?;
+            let y = kin::cross(z, x);
+            std::array::from_fn(|i| [x[i], y[i], z[i]])
+        } else if n.attr("zaxis").is_some() {
+            let z = direction(vec_n(n, "zaxis", [0.; 3])?)?;
+            let cross = [-z[1], z[0], 0.];
+            if let Some(k) = kin::unit_vector(cross) {
+                kin::axis_angle(k, len(cross).atan2(z[2]))
+            } else if z[2] < 0. {
+                kin::axis_angle([1., 0., 0.], std::f64::consts::PI)
+            } else {
+                I3
+            }
         } else {
             I3
         };
@@ -449,17 +513,21 @@ impl Mj {
             _ => return Ok(None), // plane, hfield, sdf: scenery, not robot parts
         };
         if let Some(ft) = nums(g, "fromto")? {
-            if ft.len() == 6 {
-                let (a, b) = ([ft[0], ft[1], ft[2]], [ft[3], ft[4], ft[5]]);
-                let d = sub(b, a);
-                origin = Tf::new(kin::z_to(d), scale(kin::add(a, b), 0.5));
-                let r = s(0);
-                shape = match ty {
-                    "box" | "ellipsoid" => Shape::Box([r * 2., r * 2., len(d)]),
-                    "cylinder" => Shape::Cylinder { r, len: len(d) },
-                    _ => Shape::Capsule { r, len: len(d) },
-                };
+            if ft.len() != 6 || !matches!(ty, "box" | "ellipsoid" | "capsule" | "cylinder") {
+                return Err(mj_error(g, "invalid fromto shape or length"));
             }
+            let (a, b) = ([ft[0], ft[1], ft[2]], [ft[3], ft[4], ft[5]]);
+            let d = sub(b, a);
+            if kin::unit_vector(d).is_none() || !len(d).is_finite() {
+                return Err(mj_error(g, "degenerate fromto endpoints"));
+            }
+            origin = Tf::new(kin::z_to(d), scale(kin::add(a, b), 0.5));
+            let r = s(0);
+            shape = match ty {
+                "box" | "ellipsoid" => Shape::Box([r * 2., r * 2., len(d)]),
+                "cylinder" => Shape::Cylinder { r, len: len(d) },
+                _ => Shape::Capsule { r, len: len(d) },
+            };
         }
         let rgba = vec_n(g, "rgba", [0.6, 0.65, 0.72, 1.])?;
         let mass = match g.attr("mass") {
@@ -471,7 +539,20 @@ impl Mj {
     fn body(&mut self, b: &Node, parent: &str, idx: &mut usize) -> Result<(), Error> {
         *idx += 1;
         let name = b.attr("name").map_or_else(|| format!("body{idx}"), String::from);
-        let mut link = Link { name: name.clone(), ..Link::default() };
+        if self.m.links.iter().any(|l| l.name == name) {
+            return Err(mj_error(b, "duplicate body name"));
+        }
+        if b.attr("mocap").is_some_and(|v| v != "false") || num(b, "gravcomp", 0.)? != 0. {
+            return Err(mj_error(b, "mocap and gravity compensation are unsupported"));
+        }
+        if b.all("inertial").count() > 1 {
+            return Err(mj_error(b, "multiple inertial elements"));
+        }
+        let mut link = Link {
+            name: name.clone(),
+            geometry_declared: b.child("geom").is_some(),
+            ..Link::default()
+        };
         let mut inferred: Vec<(Geom, f64)> = vec![];
         for g in b.all("geom") {
             if let Some(gm) = self.geom(g)? {
@@ -482,15 +563,27 @@ impl Mj {
         }
         link.inertial = match b.child("inertial") {
             Some(i) => {
+                req(i, "pos")?;
+                req(i, "mass")?;
                 let fr = self.frame(i)?;
-                let t = if let Some(f) = nums(i, "fullinertia")? {
-                    let f: [f64; 6] = std::array::from_fn(|k| f.get(k).copied().unwrap_or(0.));
+                let mass = num(i, "mass", 0.)?;
+                if mass < 0. {
+                    return Err(mj_error(i, "negative explicit body mass"));
+                }
+                let t = if i.attr("fullinertia").is_some() {
+                    if i.attr("diaginertia").is_some() || mj_orientation_count(i) != 0 {
+                        return Err(mj_error(i, "fullinertia must not be combined with diagonal inertia or a frame rotation"));
+                    }
+                    // Full inertia is given in body-local coordinates; retain
+                    // its symmetric tensor there instead of diagonalizing it.
+                    let f = vec_n(i, "fullinertia", [0.; 6])?;
                     [[f[0], f[3], f[4]], [f[3], f[1], f[5]], [f[4], f[5], f[2]]]
                 } else {
+                    req(i, "diaginertia")?;
                     let d = vec_n(i, "diaginertia", [0.; 3])?;
                     [[d[0], 0., 0.], [0., d[1], 0.], [0., 0., d[2]]]
                 };
-                Some(Inertial { origin: fr, mass: num(i, "mass", 0.)?, inertia: t })
+                Some(Inertial { source: InertialSource::Explicit, origin: fr, mass, inertia: t })
             }
             None => infer_inertial(&inferred),
         };
@@ -508,26 +601,47 @@ impl Mj {
             limit: None,
             mimic: None,
         };
-        // ponytail: one joint per body; extra MJCF joints in the same body are ignored (README says so).
+        if joints.len() > 1 {
+            return Err(mj_error(b, "multiple joints per body are unsupported"));
+        }
         if let Some(j) = joints.first() {
             jt.name = j.attr("name").map_or_else(|| format!("{name}_joint"), String::from);
             jt.axis = vec_n(j, "axis", [0., 0., 1.])?;
             jt.pivot = vec_n(j, "pos", [0.; 3])?;
             let ty = if j.name == "freejoint" { "free" } else { j.attr("type").unwrap_or("hinge") };
-            let range = nums(j, "range")?.filter(|r| r.len() == 2);
+            if num(j, "ref", 0.)? != 0. || num(j, "armature", 0.)? != 0. {
+                return Err(mj_error(j, "nonzero joint ref or armature is unsupported"));
+            }
+            if matches!(ty, "hinge" | "slide") && kin::unit_vector(jt.axis).is_none() {
+                return Err(mj_error(j, "zero joint axis"));
+            }
+            if ty == "free" && parent != "world" {
+                return Err(mj_error(j, "free joint must be a direct child of worldbody"));
+            }
+            let range = if j.attr("range").is_some() { Some(vec_n(j, "range", [0.; 2])?) } else { None };
             let limited = match j.attr("limited") {
                 Some("true") => true,
                 Some("false") => false,
-                _ => range.is_some(),
+                None | Some("auto") if self.autolimits => range.is_some(),
+                None | Some("auto") if range.is_none() => false,
+                None | Some("auto") => return Err(mj_error(j, "range requires explicit limited when autolimits is false")),
+                _ => return Err(mj_error(j, "invalid limited attribute")),
             };
+            if limited && range.is_none_or(|r| r[0] >= r[1]) {
+                return Err(mj_error(j, "limited joint requires ordered range"));
+            }
+            if matches!(ty, "ball" | "free") && limited {
+                return Err(mj_error(j, "ball and free joint limits are unsupported"));
+            }
             let lim = |a: f64, b: f64| Some(Limit { lower: a, upper: b, effort: f64::INFINITY, velocity: f64::INFINITY });
-            let r = range.unwrap_or(vec![0., 0.]);
+            let r = range.unwrap_or([0., 0.]);
             (jt.kind, jt.limit) = match ty {
                 "hinge" if limited => (JKind::Revolute, lim(self.ang(r[0]), self.ang(r[1]))),
                 "hinge" => (JKind::Continuous, None),
                 "slide" => (JKind::Prismatic, if limited { lim(r[0], r[1]) } else { None }),
                 "ball" => (JKind::Ball, None),
-                _ => (JKind::Floating, None),
+                "free" => (JKind::Floating, None),
+                _ => return Err(mj_error(j, "unknown joint type")),
             };
         }
         self.m.joints.push(jt);
@@ -562,14 +676,63 @@ fn infer_inertial(gs: &[(Geom, f64)]) -> Option<Inertial> {
             }
         }
     }
-    Some(Inertial { origin: Tf::new(I3, com), mass, inertia: t })
+    Some(Inertial { source: InertialSource::Inferred, origin: Tf::new(I3, com), mass, inertia: t })
 }
 
 fn mjcf(root: &Node) -> Result<Model, Error> {
-    let deg = root.child("compiler").and_then(|c| c.attr("angle")) != Some("radian");
-    let mut mj = Mj { deg, m: Model { name: root.attr("model").unwrap_or("mujoco").into(), format: Format::Mjcf, links: vec![], joints: vec![], tree: Tree::default() } };
+    // Refuse compiler features that change the body tree, coordinate frames or
+    // inertial values without a corresponding representation in Model.
+    let mut stack = vec![root];
+    while let Some(n) = stack.pop() {
+        if matches!(n.name.as_str(), "default" | "include" | "frame" | "replicate" | "attach" | "composite" | "flexcomp")
+            || n.attr("class").is_some() || n.attr("childclass").is_some()
+        {
+            return Err(mj_error(n, "defaults/classes and compiler meta-elements require expansion"));
+        }
+        if matches!(n.name.as_str(), "equality" | "tendon") && !n.children.is_empty() {
+            return Err(mj_error(n, "equality and tendon constraints are unsupported"));
+        }
+        stack.extend(&n.children);
+    }
+    if root.all("compiler").count() > 1 || root.all("worldbody").count() > 1 {
+        return Err(mj_error(root, "multiple compiler or worldbody sections"));
+    }
+    let compiler = root.child("compiler");
+    let attr = |key| compiler.and_then(|c| c.attr(key));
+    let deg = match attr("angle") {
+        None | Some("degree") => true,
+        Some("radian") => false,
+        _ => return Err(mj_error(root, "unknown angle unit")),
+    };
+    let seq = attr("eulerseq").unwrap_or("xyz").as_bytes();
+    let eulerseq: [u8; 3] = seq.try_into().map_err(|_| mj_error(root, "eulerseq must have three axes"))?;
+    if eulerseq.iter().any(|s| !matches!(s, b'x' | b'y' | b'z' | b'X' | b'Y' | b'Z')) {
+        return Err(mj_error(root, "invalid eulerseq axis"));
+    }
+    let autolimits = match attr("autolimits") {
+        None | Some("true") => true,
+        Some("false") => false,
+        _ => return Err(mj_error(root, "invalid autolimits attribute")),
+    };
+    if let Some(c) = compiler {
+        for (key, value) in &c.attrs {
+            let supported = matches!(key.as_str(), "angle" | "eulerseq" | "autolimits" | "meshdir" | "texturedir" | "assetdir")
+                || (key == "coordinate" && value == "local")
+                || (key == "inertiafromgeom" && value == "auto");
+            if !supported {
+                return Err(mj_error(c, "unsupported compiler attribute"));
+            }
+        }
+    }
+    let mut mj = Mj { deg, eulerseq, autolimits, m: Model { name: root.attr("model").unwrap_or("mujoco").into(), format: Format::Mjcf, links: vec![], joints: vec![], tree: Tree::default() } };
     let mut world = Link { name: "world".into(), ..Link::default() };
     let wb = root.child("worldbody");
+    world.geometry_declared = wb.is_some_and(|w| w.child("geom").is_some());
+    if let Some(w) = wb {
+        if !w.attrs.is_empty() || w.children.iter().any(|n| matches!(n.name.as_str(), "joint" | "freejoint" | "inertial")) {
+            return Err(mj_error(w, "worldbody cannot have pose, joint or inertial attributes"));
+        }
+    }
     for g in wb.iter().flat_map(|w| w.all("geom")) {
         if let Some((gm, _)) = mj.geom(g)? {
             world.visuals.push(gm.clone());

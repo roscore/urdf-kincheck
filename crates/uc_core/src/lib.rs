@@ -1,5 +1,6 @@
 //! urdf-check core: XML parser, URDF/MJCF loaders, kinematics, rule-based checks, samples.
 //! Pure Rust, no dependencies, host-testable.
+pub mod analysis;
 pub mod check;
 pub mod kin;
 pub mod model;

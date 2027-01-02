@@ -129,3 +129,9 @@ th.sorted { color: var(--fg); }
   .hint { font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* On-demand strict analysis; long matrices remain horizontally scrollable. */
+.analysis-field { display: grid; gap: 4px; min-width: 0; }
+.analysis-field input { width: 100%; min-width: 0; padding: 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg3); color: inherit; }
+#analysis-result { max-width: 100%; overflow-x: auto; flex-shrink: 0; white-space: pre; font-size: 12px; font-variant-numeric: tabular-nums; }
+#tabs { overflow-x: auto; }

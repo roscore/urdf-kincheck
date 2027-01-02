@@ -1,0 +1,12 @@
+<mujoco model="synthetic_pendulum">
+  <compiler angle="radian"/>
+  <worldbody>
+    <body name="base">
+      <inertial pos="0 0 0" mass="1" diaginertia="0.1 0.1 0.1"/>
+      <body name="arm">
+        <joint name="hinge" type="hinge" axis="0 0 1"/>
+        <inertial pos="1 0 0" mass="2" diaginertia="0.1 0.1 0.1"/>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>

@@ -13,6 +13,7 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
       - run: cargo test --locked --workspace
+      - run: python3 -m unittest discover -s tools -p test_usd_kincheck_bridge.py -v
       - run: cargo build --locked --release --target wasm32-unknown-unknown -p uc_web
       - run: bash tools/privacy_check.sh
       - run: cargo install trunk --version 0.22.1 --locked

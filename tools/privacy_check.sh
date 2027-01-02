@@ -19,6 +19,13 @@ check() {
   done <<< "$files"
   rc=0
   hits=$(grep -nIE -e "$pattern" -- "${list[@]}") || rc=$?
+  # Keep exact public orientation/MJCF document citations in their designated files. Do not allow
+  # the host globally, arbitrary query strings, or unrelated URLs on the line.
+  if [ "$label" = "absolute url" ] && [ -n "$hits" ]; then
+    hits=$(printf '%s\n' "$hits" | sed -E \
+      '/^PROVENANCE\.md:[0-9]+:/s#https://github\.com/ros/urdfdom/tree/5c261d6d9a66c55b696ab8fa5ed08fb7d2a1b251\)#)#g; /^PROVENANCE\.md:[0-9]+:/s#https://github\.com/ros/urdfdom/pull/235\)#)#g; /^docs\/MJCF_SUBSET\.md:[0-9]+:/s#https://mujoco\.readthedocs\.io/en/stable/XMLreference\.html\)#)#g; /^docs\/MJCF_SUBSET\.md:[0-9]+:/s#https://mujoco\.readthedocs\.io/en/stable/modeling\.html\)#)#g' \
+      | grep -E 'https?://' || true)
+  fi
   if [ "$rc" -ge 2 ]; then
     echo "ERROR [$label] grep exit $rc"
     fail=1
